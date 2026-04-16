@@ -1,0 +1,6 @@
+subscription_id        = "00000000-0000-0000-0000-000000000000"
+region                 = "eastus2"
+org_domain             = "llmops.contoso.ai"
+env                    = "dev"
+kubernetes_version     = "1.30"
+admin_group_object_ids = []

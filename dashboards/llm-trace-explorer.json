@@ -1,0 +1,40 @@
+{
+  "title": "LLM — Trace Explorer",
+  "uid": "llm-trace-explorer",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["llm", "traces"],
+  "refresh": "",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "traces",
+      "title": "Recent LLM traces",
+      "gridPos": { "h": 14, "w": 24, "x": 0, "y": 0 },
+      "datasource": { "type": "tempo", "uid": "tempo" },
+      "targets": [
+        {
+          "refId": "A",
+          "queryType": "traceql",
+          "query": "{ span.gen_ai.system != \"\" && span.gen_ai.usage.output_tokens > 0 }",
+          "tableType": "traces",
+          "limit": 50
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "logs",
+      "title": "Correlated logs (by trace)",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 14 },
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{app=~\"vllm.*|llm-d.*|example-chat\"} |= \"trace_id\""
+        }
+      ]
+    }
+  ]
+}

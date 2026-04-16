@@ -1,0 +1,125 @@
+# Owner: @obs-platform
+# Mimir recording + alerting rules. Loaded via the Mimir ruler (see
+# k8s/observability/mimir/values.yaml). SLOs mirror docs/slos.md.
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: llm-slo-rules
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: mimir
+spec:
+  groups:
+    - name: llm.slo.recording
+      interval: 30s
+      rules:
+        # Good = e2e latency < 2s. Bad = everything else.
+        - record: slo:llm_latency_good:ratio_rate5m
+          expr: |
+            sum(rate(vllm:request_duration_seconds_bucket{le="2"}[5m]))
+              /
+            sum(rate(vllm:request_duration_seconds_count[5m]))
+        - record: slo:llm_latency_bad:ratio_rate1h
+          expr: 1 - sum(rate(vllm:request_duration_seconds_bucket{le="2"}[1h])) / sum(rate(vllm:request_duration_seconds_count[1h]))
+        - record: slo:llm_latency_bad:ratio_rate6h
+          expr: 1 - sum(rate(vllm:request_duration_seconds_bucket{le="2"}[6h])) / sum(rate(vllm:request_duration_seconds_count[6h]))
+        - record: slo:llm_latency_bad:ratio_rate30d
+          expr: 1 - sum(rate(vllm:request_duration_seconds_bucket{le="2"}[30d])) / sum(rate(vllm:request_duration_seconds_count[30d]))
+
+        - record: slo:llm_ttft_good:ratio_rate5m
+          expr: sum(rate(vllm:time_to_first_token_seconds_bucket{le="0.4"}[5m])) / sum(rate(vllm:time_to_first_token_seconds_count[5m]))
+        - record: slo:llm_ttft_bad:ratio_rate1h
+          expr: 1 - sum(rate(vllm:time_to_first_token_seconds_bucket{le="0.4"}[1h])) / sum(rate(vllm:time_to_first_token_seconds_count[1h]))
+        - record: slo:llm_ttft_bad:ratio_rate6h
+          expr: 1 - sum(rate(vllm:time_to_first_token_seconds_bucket{le="0.4"}[6h])) / sum(rate(vllm:time_to_first_token_seconds_count[6h]))
+
+    - name: llm.slo.alerts
+      rules:
+        # Multi-window multi-burn-rate (Google SRE workbook).
+        - alert: LLMLatencySLOFastBurn
+          expr: |
+            slo:llm_latency_bad:ratio_rate1h > (14.4 * 0.05)
+            and
+            slo:llm_latency_bad:ratio_rate6h > (6   * 0.05)
+          for: 2m
+          labels: { severity: page, slo: llm_latency }
+          annotations:
+            summary: "Fast burn on LLM latency SLO (2% in 1h)"
+            runbook_url: https://runbooks/llm-latency
+
+        - alert: LLMTTFTSLOFastBurn
+          expr: |
+            slo:llm_ttft_bad:ratio_rate1h > (14.4 * 0.05)
+            and
+            slo:llm_ttft_bad:ratio_rate6h > (6   * 0.05)
+          for: 2m
+          labels: { severity: page, slo: llm_ttft }
+          annotations:
+            summary: "Fast burn on TTFT SLO (p95 > 400ms)"
+
+    - name: llm.inference.alerts
+      rules:
+        - alert: VLLMQueueDepthHigh
+          expr: avg(vllm:num_requests_waiting) by (model) > 64
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: "vLLM queue depth > 64 on {{ $labels.model }}"
+            runbook_url: docs/runbooks/vllm-pod-oom.md
+
+        - alert: VLLMPodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace="inference"}[15m]) > 2
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "vLLM pod restarting — {{ $labels.pod }}"
+
+        - alert: GPUSaturated
+          expr: avg_over_time(DCGM_FI_DEV_GPU_UTIL[10m]) > 95
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "GPU saturated >95% for 10m on {{ $labels.Hostname }}"
+            runbook_url: docs/runbooks/gpu-node-unhealthy.md
+
+        - alert: GPUNodeUnhealthy
+          expr: up{job="dcgm"} == 0
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "DCGM exporter down on {{ $labels.instance }}"
+
+    - name: llm.eval.alerts
+      rules:
+        - alert: LLMEvalScoreDrop
+          expr: avg_over_time(llm_eval_score{rubric="faithfulness"}[30m]) < 6
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: "Faithfulness eval score dropped below 6 for 15m"
+
+        - alert: LLMEvalToxicityHigh
+          expr: avg_over_time(llm_eval_score{rubric="toxicity"}[15m]) > 3
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "Toxicity eval score exceeded 3"
+
+    - name: lgtm.plane.alerts
+      rules:
+        - alert: TempoIngesterLag
+          expr: histogram_quantile(0.99, sum by (le) (rate(tempo_ingester_trace_push_duration_seconds_bucket[5m]))) > 5
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Tempo ingester push p99 > 5s"
+            runbook_url: docs/runbooks/tempo-ingester-lag.md
+
+        - alert: LokiRateLimited
+          expr: sum(rate(loki_distributor_lines_received_total[5m])) - sum(rate(loki_distributor_bytes_received_total[5m])) > 0
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "Loki is rate-limiting log lines"
+            runbook_url: docs/runbooks/loki-rate-limit.md

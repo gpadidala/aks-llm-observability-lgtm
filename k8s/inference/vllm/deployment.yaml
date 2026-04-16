@@ -1,0 +1,144 @@
+# Owner: @obs-platform
+# vLLM StatefulSet serving Qwen2.5-7B-Instruct. Weights pulled from ADLS via
+# BlobFuse2 init container into the AMLFS mount. Emits OTLP traces + metrics
+# to the OTel gateway using gen_ai.* semantic conventions.
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vllm
+  namespace: inference
+  annotations:
+    azure.workload.identity/client-id: REPLACE_BY_TF_OUTPUT
+  labels:
+    azure.workload.identity/use: "true"
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vllm-qwen-25-7b
+  namespace: inference
+  labels:
+    app.kubernetes.io/name: vllm-qwen-25-7b
+    gen_ai.system: vllm
+spec:
+  serviceName: vllm-qwen-25-7b
+  replicas: 1
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app.kubernetes.io/name: vllm-qwen-25-7b }
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: vllm-qwen-25-7b
+        gen_ai.system: vllm
+        gen_ai.request.model: Qwen2.5-7B-Instruct
+        azure.workload.identity/use: "true"
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: vllm
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+        agentpool-kind: a100
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app.kubernetes.io/name: vllm-qwen-25-7b }
+      initContainers:
+        - name: model-loader
+          image: mcr.microsoft.com/azure-cli:2.63.0
+          command: [sh, -c]
+          args:
+            - |
+              set -eu
+              mkdir -p /models/Qwen2.5-7B-Instruct
+              az login --identity
+              az storage blob download-batch \
+                --account-name "${STORAGE_ACCOUNT}" \
+                --source models --destination /models \
+                --pattern "Qwen2.5-7B-Instruct/*" \
+                --auth-mode login
+              echo "model ready"
+          env:
+            - name: STORAGE_ACCOUNT
+              value: REPLACE_BY_TF_OUTPUT
+          volumeMounts:
+            - { name: model-cache, mountPath: /models }
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:v0.6.3
+          args:
+            - --model=/models/Qwen2.5-7B-Instruct
+            - --served-model-name=Qwen2.5-7B-Instruct
+            - --tensor-parallel-size=1
+            - --max-model-len=8192
+            - --gpu-memory-utilization=0.90
+            - --enable-prefix-caching
+            - --disable-log-requests
+            - --port=8000
+            - --otlp-traces-endpoint=http://otel-gateway.observability.svc:4318/v1/traces
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: vllm-qwen-25-7b
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "gen_ai.system=vllm,gen_ai.request.model=Qwen2.5-7B-Instruct,deployment.environment=dev"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://otel-gateway.observability.svc:4318
+            - name: HF_HOME
+              value: /models/.cache
+          ports:
+            - { name: http, containerPort: 8000 }
+          readinessProbe:
+            httpGet: { path: /health, port: 8000 }
+            initialDelaySeconds: 60
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: 8000 }
+            initialDelaySeconds: 300
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: "4"
+              memory: 32Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "8"
+              memory: 64Gi
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - { name: model-cache, mountPath: /models }
+            - { name: shm,         mountPath: /dev/shm }
+      volumes:
+        - name: shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: model-cache
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 100Gi }
+        storageClassName: managed-csi-premium
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-qwen-25-7b
+  namespace: inference
+  labels: { app.kubernetes.io/name: vllm-qwen-25-7b }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: vllm-qwen-25-7b }
+  ports:
+    - { name: http, port: 8000, targetPort: 8000 }

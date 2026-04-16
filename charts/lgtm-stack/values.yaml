@@ -1,0 +1,19 @@
+# LGTM stack placeholder values.
+# Enable each component below. Once enabled, populate the REPLACE_BY_TF_OUTPUT
+# markers in the per-component values files under k8s/observability/<component>/
+# or run scripts/configure-lgtm.sh to patch them interactively.
+
+tempo:
+  enabled: false
+loki:
+  enabled: false
+mimir:
+  enabled: false
+grafana:
+  enabled: false
+pyroscope:
+  enabled: false
+
+# For Grafana Cloud users: skip the above entirely and point the OTel gateway
+# exporters at your Grafana Cloud OTLP endpoints. See:
+#   k8s/observability/otel-collector/gateway-configmap.yaml

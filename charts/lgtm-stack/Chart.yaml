@@ -1,0 +1,32 @@
+apiVersion: v2
+name: lgtm-stack
+description: |
+  Placeholder umbrella chart for the LGTM observability stack
+  (Tempo, Loki, Mimir, Grafana, Pyroscope). Not auto-deployed — enable by
+  populating values and uncommenting the Argo CD Application. See
+  docs/decisions/ADR-0002-lgtm-placeholder-pattern.md.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+# To enable self-hosted LGTM, uncomment below and run `helm dependency update`.
+# dependencies:
+#   - name: tempo-distributed
+#     version: "1.22.0"
+#     repository: "https://grafana.github.io/helm-charts"
+#     condition: tempo.enabled
+#   - name: loki
+#     version: "6.16.0"
+#     repository: "https://grafana.github.io/helm-charts"
+#     condition: loki.enabled
+#   - name: mimir-distributed
+#     version: "5.5.1"
+#     repository: "https://grafana.github.io/helm-charts"
+#     condition: mimir.enabled
+#   - name: grafana
+#     version: "8.5.2"
+#     repository: "https://grafana.github.io/helm-charts"
+#     condition: grafana.enabled
+#   - name: pyroscope
+#     version: "1.9.0"
+#     repository: "https://grafana.github.io/helm-charts"
+#     condition: pyroscope.enabled

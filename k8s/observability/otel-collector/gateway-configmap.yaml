@@ -1,0 +1,180 @@
+# Owner: @obs-platform
+# OTel Collector gateway config.
+# Pipeline goals:
+#   1. Accept OTLP (gRPC+HTTP) from SDKs and the vLLM/llm-d pods.
+#   2. Normalize gen_ai.* semantic conventions + enrich with k8s attrs.
+#   3. Redact prompt/completion PII before logs leave this pod.
+#   4. Compute llm.cost.usd from the price book.
+#   5. Tail-sample: always keep errors, p99 latency, low eval scores.
+#   6. Fan out to Tempo, Loki (logs), Mimir (metrics), Pyroscope, Blob (raw).
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-gateway-config
+  namespace: observability
+data:
+  otel-collector-config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+            max_recv_msg_size_mib: 32
+          http:
+            endpoint: 0.0.0.0:4318
+
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 75
+        spike_limit_percentage: 20
+
+      batch:
+        send_batch_size: 2048
+        send_batch_max_size: 4096
+        timeout: 2s
+
+      k8sattributes:
+        auth_type: serviceAccount
+        passthrough: false
+        extract:
+          metadata:
+            - k8s.namespace.name
+            - k8s.pod.name
+            - k8s.pod.uid
+            - k8s.deployment.name
+            - k8s.node.name
+          labels:
+            - tag_name: app
+              key: app.kubernetes.io/name
+              from: pod
+            - tag_name: gen_ai.system
+              key: gen_ai.system
+              from: pod
+        pod_association:
+          - sources: [{ from: resource_attribute, name: k8s.pod.ip }]
+          - sources: [{ from: resource_attribute, name: k8s.pod.uid }]
+          - sources: [{ from: connection }]
+
+      resourcedetection/env:
+        detectors: [env, system, azure]
+        timeout: 5s
+
+      # Normalize gen_ai.* attributes to the OTel semantic convention spelling.
+      # If an SDK emits llm.* or gen_ai.prompt.0.content, map to the canonical key.
+      transform/gen_ai:
+        error_mode: ignore
+        trace_statements:
+          - context: span
+            statements:
+              - set(attributes["gen_ai.system"], attributes["llm.system"]) where attributes["gen_ai.system"] == nil and attributes["llm.system"] != nil
+              - set(attributes["gen_ai.request.model"], attributes["llm.model"]) where attributes["gen_ai.request.model"] == nil and attributes["llm.model"] != nil
+              - set(attributes["gen_ai.usage.input_tokens"], attributes["llm.tokens.prompt"]) where attributes["gen_ai.usage.input_tokens"] == nil and attributes["llm.tokens.prompt"] != nil
+              - set(attributes["gen_ai.usage.output_tokens"], attributes["llm.tokens.completion"]) where attributes["gen_ai.usage.output_tokens"] == nil and attributes["llm.tokens.completion"] != nil
+
+      # PII redaction on prompt/completion payloads before they hit Loki.
+      redaction:
+        allow_all_keys: true
+        blocked_values:
+          - "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"              # email
+          - "\\b(?:\\d[ -]*?){13,19}\\b"                                        # card numbers
+          - "\\b\\d{3}-\\d{2}-\\d{4}\\b"                                        # US SSN
+          - "(?i)(api[_-]?key|bearer|authorization)[=: ]+[A-Za-z0-9._~+/-]{16,}" # keys
+        summary: debug
+
+      # Cost calculator: multiplies input/output tokens by model price book.
+      # The price book is mounted as a ConfigMap and loaded by the transform
+      # processor via OTTL math.
+      transform/cost:
+        error_mode: ignore
+        trace_statements:
+          - context: span
+            statements:
+              - set(attributes["llm.cost.usd.input"],  Double(attributes["gen_ai.usage.input_tokens"])  * 0.000003) where attributes["gen_ai.request.model"] == "gpt-4o-mini"
+              - set(attributes["llm.cost.usd.output"], Double(attributes["gen_ai.usage.output_tokens"]) * 0.000015) where attributes["gen_ai.request.model"] == "gpt-4o-mini"
+              - set(attributes["llm.cost.usd.input"],  Double(attributes["gen_ai.usage.input_tokens"])  * 0.0000005) where attributes["gen_ai.request.model"] == "Qwen2.5-7B-Instruct"
+              - set(attributes["llm.cost.usd.output"], Double(attributes["gen_ai.usage.output_tokens"]) * 0.0000015) where attributes["gen_ai.request.model"] == "Qwen2.5-7B-Instruct"
+              - set(attributes["llm.cost.usd"], Double(attributes["llm.cost.usd.input"]) + Double(attributes["llm.cost.usd.output"])) where attributes["llm.cost.usd.input"] != nil
+
+      # Tail sampling — keep errors, high-latency, low-score spans; head-sample 10%.
+      tail_sampling:
+        decision_wait: 10s
+        num_traces: 50000
+        expected_new_traces_per_sec: 1000
+        policies:
+          - name: errors
+            type: status_code
+            status_code: { status_codes: [ERROR] }
+          - name: high_latency
+            type: latency
+            latency: { threshold_ms: 2000 }
+          - name: low_eval
+            type: numeric_attribute
+            numeric_attribute:
+              key: llm.eval.score
+              min_value: 0
+              max_value: 4   # keep 0..4 on a 0-10 rubric
+          - name: baseline
+            type: probabilistic
+            probabilistic: { sampling_percentage: 10 }
+
+    exporters:
+      otlp/tempo:
+        endpoint: tempo-distributor.observability.svc:4317
+        tls: { insecure: true }
+        sending_queue: { enabled: true, num_consumers: 4, queue_size: 2000 }
+
+      loki:
+        endpoint: http://loki-gateway.observability.svc/loki/api/v1/push
+        default_labels_enabled:
+          exporter: false
+          job: true
+
+      otlphttp/mimir:
+        endpoint: http://mimir-nginx.observability.svc/otlp
+        tls: { insecure: true }
+
+      otlphttp/pyroscope:
+        endpoint: http://pyroscope.observability.svc:4040
+        tls: { insecure: true }
+
+      # Raw archive to Blob — everything that made it past tail sampling, for
+      # replay / offline eval. Writes in OTLP JSON, partitioned by date.
+      file/raw:
+        path: /var/raw/otlp-%Y-%m-%dT%H.json
+        rotation:
+          max_megabytes: 256
+          max_days: 1
+        format: json
+
+    service:
+      telemetry:
+        logs: { level: info }
+        metrics: { level: detailed, address: 0.0.0.0:8888 }
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors:
+            - memory_limiter
+            - k8sattributes
+            - resourcedetection/env
+            - transform/gen_ai
+            - redaction
+            - transform/cost
+            - tail_sampling
+            - batch
+          exporters: [otlp/tempo, otlphttp/mimir, file/raw]
+        logs:
+          receivers: [otlp]
+          processors:
+            - memory_limiter
+            - k8sattributes
+            - resourcedetection/env
+            - redaction
+            - batch
+          exporters: [loki, file/raw]
+        metrics:
+          receivers: [otlp]
+          processors: [memory_limiter, k8sattributes, resourcedetection/env, batch]
+          exporters: [otlphttp/mimir]

@@ -1,0 +1,69 @@
+# Owner: @obs-platform
+# Gateway API resources for Azure Application Gateway for Containers (AGC).
+# Routes external traffic to the llm-d gateway (inference) and Grafana (o11y).
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: llm-platform
+  namespace: inference
+  annotations:
+    alb.networking.azure.io/alb-id: REPLACE_WITH_ALB_RESOURCE_ID
+spec:
+  gatewayClassName: azure-alb-external
+  listeners:
+    - name: https-inference
+      protocol: HTTPS
+      port: 443
+      hostname: "api.llmops.contoso.ai"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: api-tls
+            kind: Secret
+    - name: https-grafana
+      protocol: HTTPS
+      port: 443
+      hostname: "grafana.llmops.contoso.ai"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: grafana-tls
+            kind: Secret
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: llm-d-route
+  namespace: inference
+spec:
+  parentRefs:
+    - name: llm-platform
+      sectionName: https-inference
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /v1
+      backendRefs:
+        - name: llm-d-gateway
+          port: 8000
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: grafana-route
+  namespace: observability
+spec:
+  parentRefs:
+    - name: llm-platform
+      namespace: inference
+      sectionName: https-grafana
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: grafana
+          port: 80

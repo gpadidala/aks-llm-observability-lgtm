@@ -1,0 +1,79 @@
+{
+  "title": "LLM — Cost & Tokens",
+  "uid": "llm-cost-tokens",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["llm", "cost"],
+  "refresh": "1m",
+  "time": { "from": "now-24h", "to": "now" },
+  "templating": {
+    "list": [
+      { "name": "model", "type": "query", "datasource": { "type": "prometheus", "uid": "mimir" }, "query": "label_values(llm_cost_usd_total, gen_ai_request_model)", "includeAll": true, "multi": true }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Total spend (window)",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "sum(increase(llm_cost_usd_total{gen_ai_request_model=~\"$model\"}[$__range]))", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Spend / hour",
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "sum(rate(llm_cost_usd_total{gen_ai_request_model=~\"$model\"}[1h])) * 3600", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Tokens in / hour",
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "sum(rate(gen_ai_usage_input_tokens_total{gen_ai_request_model=~\"$model\"}[1h])) * 3600", "refId": "A" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Tokens out / hour",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "sum(rate(gen_ai_usage_output_tokens_total{gen_ai_request_model=~\"$model\"}[1h])) * 3600", "refId": "A" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Spend by model",
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "sum by (gen_ai_request_model) (rate(llm_cost_usd_total[5m]))", "legendFormat": "{{gen_ai_request_model}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } }
+    },
+    {
+      "id": 6,
+      "type": "barchart",
+      "title": "Top sessions by spend (1h)",
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "topk(10, sum by (llm_session_id) (increase(llm_cost_usd_total[1h])))", "refId": "A" }
+      ]
+    }
+  ]
+}

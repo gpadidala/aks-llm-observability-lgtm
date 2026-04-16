@@ -1,0 +1,153 @@
+# Owner: @obs-platform
+# OTel agent DaemonSet — scrapes node-local signals (container logs via
+# filelog, kubelet, host metrics, NVIDIA DCGM) and forwards to the gateway.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: otel-agent-config
+  namespace: observability
+data:
+  otel-agent-config.yaml: |
+    receivers:
+      filelog:
+        include: [/var/log/pods/*/*/*.log]
+        exclude: [/var/log/pods/observability_otel-*/*/*.log]
+        include_file_name: false
+        include_file_path: true
+        operators:
+          - type: container
+            id: container-parser
+      kubeletstats:
+        collection_interval: 30s
+        auth_type: serviceAccount
+        endpoint: "${env:K8S_NODE_NAME}:10250"
+        insecure_skip_verify: true
+        metric_groups: [node, pod, container, volume]
+      hostmetrics:
+        collection_interval: 30s
+        scrapers:
+          cpu: {}
+          memory: {}
+          disk: {}
+          filesystem: {}
+          load: {}
+          network: {}
+      prometheus:
+        config:
+          scrape_configs:
+            - job_name: dcgm
+              scrape_interval: 15s
+              static_configs:
+                - targets: ["dcgm-exporter.observability.svc:9400"]
+            - job_name: kubernetes-pods
+              kubernetes_sd_configs: [{ role: pod }]
+              relabel_configs:
+                - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+                  action: keep
+                  regex: true
+                - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_port]
+                  action: replace
+                  target_label: __address__
+                  regex: ([^:]+)(?::\d+)?;(\d+)
+                  replacement: $1:$2
+
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_percentage: 75
+      batch: { timeout: 2s, send_batch_size: 2048 }
+      resourcedetection:
+        detectors: [env, system]
+      k8sattributes:
+        passthrough: true
+
+    exporters:
+      otlp/gateway:
+        endpoint: otel-gateway.observability.svc:4317
+        tls: { insecure: true }
+        sending_queue: { enabled: true, queue_size: 5000 }
+
+    service:
+      pipelines:
+        logs:
+          receivers: [filelog]
+          processors: [memory_limiter, k8sattributes, resourcedetection, batch]
+          exporters: [otlp/gateway]
+        metrics:
+          receivers: [kubeletstats, hostmetrics, prometheus]
+          processors: [memory_limiter, k8sattributes, resourcedetection, batch]
+          exporters: [otlp/gateway]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: otel-agent
+  namespace: observability
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: otel-agent
+rules:
+  - apiGroups: [""]
+    resources: [pods, namespaces, nodes, nodes/stats, nodes/proxy, services, endpoints]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, daemonsets, statefulsets]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: otel-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: otel-agent
+subjects:
+  - kind: ServiceAccount
+    name: otel-agent
+    namespace: observability
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: otel-agent
+  namespace: observability
+  labels: { app.kubernetes.io/name: otel-agent }
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: otel-agent }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: otel-agent }
+    spec:
+      serviceAccountName: otel-agent
+      hostNetwork: false
+      tolerations:
+        - { operator: Exists }
+      containers:
+        - name: otelcol
+          image: otel/opentelemetry-collector-contrib:0.109.0
+          args: ["--config=/conf/otel-agent-config.yaml"]
+          env:
+            - name: K8S_NODE_NAME
+              valueFrom: { fieldRef: { fieldPath: spec.nodeName } }
+          resources:
+            requests: { cpu: 150m, memory: 256Mi }
+            limits:   { cpu: "1",  memory: 1Gi }
+          securityContext:
+            runAsUser: 0
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: config, mountPath: /conf }
+            - { name: varlogpods, mountPath: /var/log/pods, readOnly: true }
+            - { name: varlibdockercontainers, mountPath: /var/lib/docker/containers, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: otel-agent-config }
+        - name: varlogpods
+          hostPath: { path: /var/log/pods }
+        - name: varlibdockercontainers
+          hostPath: { path: /var/lib/docker/containers }

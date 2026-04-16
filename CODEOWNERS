@@ -1,0 +1,12 @@
+# Default — observability platform team owns everything.
+*                               @obs-platform
+
+# Inference-specific reviewers.
+/k8s/inference/                 @obs-platform @inference-team
+/charts/llm-platform/           @obs-platform @inference-team
+
+# SDK reviewers.
+/sdk/python/                    @obs-platform @sdk-team
+
+# Terraform / cloud reviewers.
+/infra/terraform/               @obs-platform @cloud-platform

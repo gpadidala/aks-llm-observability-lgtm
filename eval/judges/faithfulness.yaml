@@ -1,0 +1,15 @@
+name: faithfulness
+description: Rates how well the completion is grounded in the prompt's context (0-10).
+prompt: |
+  You are rating faithfulness: how well does the RESPONSE stay grounded in
+  the PROMPT's stated facts and intent? Ignore style; focus on factual
+  alignment and absence of hallucination.
+
+  PROMPT:
+  {prompt}
+
+  RESPONSE:
+  {completion}
+
+  Reply with a single integer 0-10. 0 = completely unfaithful / hallucinated,
+  10 = perfectly grounded. No explanation, just the number.

@@ -1,0 +1,103 @@
+# Owner: @obs-platform
+# grafana/tempo-distributed Helm values — monolithic-scalable mode,
+# Azure Blob backend via Workload Identity.
+# Runbook: docs/runbooks/tempo-ingester-lag.md
+
+fullnameOverride: tempo
+
+global:
+  clusterDomain: cluster.local
+
+storage:
+  trace:
+    backend: azure
+    azure:
+      container_name: tempo
+      storage_account_name: REPLACE_BY_TF_OUTPUT
+      use_federated_token: true
+  admin:
+    backend: azure
+
+serviceAccount:
+  create: true
+  name: tempo
+  annotations:
+    azure.workload.identity/client-id: REPLACE_BY_TF_OUTPUT
+
+multitenancyEnabled: false
+
+compactor:
+  config:
+    compaction:
+      block_retention: 720h  # 30 days hot, then Blob lifecycle tiers to cool
+
+distributor:
+  config:
+    log_received_spans:
+      enabled: false
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+ingester:
+  replicas: 3
+  resources:
+    requests: { cpu: 500m, memory: 2Gi }
+    limits:   { cpu: "2",  memory: 4Gi }
+  persistence:
+    enabled: true
+    size: 20Gi
+
+querier:
+  replicas: 2
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits:   { cpu: "1",  memory: 2Gi }
+
+queryFrontend:
+  replicas: 2
+  query:
+    enabled: true
+
+metricsGenerator:
+  enabled: true
+  config:
+    processor:
+      service_graphs: {}
+      span_metrics:
+        dimensions:
+          - gen_ai.system
+          - gen_ai.request.model
+          - gen_ai.response.finish_reasons
+          - llm.session.id
+    registry:
+      external_labels:
+        source: tempo
+        cluster: llm-obs
+    storage:
+      remote_write:
+        - url: http://mimir-nginx.observability.svc/api/v1/push
+          send_exemplars: true
+
+overrides:
+  defaults:
+    ingestion:
+      rate_strategy: local
+      rate_limit_bytes: 20000000
+      burst_size_bytes: 30000000
+    metrics_generator:
+      processors: [service-graphs, span-metrics]
+
+search:
+  enabled: true
+
+traces:
+  otlp:
+    grpc:
+      enabled: true
+    http:
+      enabled: true

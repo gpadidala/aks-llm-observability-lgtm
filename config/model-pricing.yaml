@@ -1,0 +1,27 @@
+# Owner: @obs-platform
+# Per-model price book in USD per token. The OTel gateway's transform/cost
+# processor mirrors these numbers. Keep both in sync when editing — the
+# collector doesn't read this file at runtime (OTTL is a static language),
+# it exists as the source of truth for dashboards and eval-worker.
+
+models:
+  gpt-4o-mini:
+    input_per_token:  0.000003
+    output_per_token: 0.000015
+    currency: USD
+  gpt-4o:
+    input_per_token:  0.0000025
+    output_per_token: 0.00001
+    currency: USD
+  Qwen2.5-7B-Instruct:
+    input_per_token:  0.0000005
+    output_per_token: 0.0000015
+    currency: USD
+    self_hosted: true
+    amortized_hourly_usd: 4.10
+  Llama-3.1-70B-Instruct:
+    input_per_token:  0.0000009
+    output_per_token: 0.0000028
+    currency: USD
+    self_hosted: true
+    amortized_hourly_usd: 32.00

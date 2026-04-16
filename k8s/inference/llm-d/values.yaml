@@ -1,0 +1,56 @@
+# Owner: @obs-platform
+# llm-d Inference Gateway Helm values.
+# Docs: https://github.com/llm-d/llm-d
+
+image:
+  repository: ghcr.io/llm-d/llm-d-inference-scheduler
+  tag: "v0.3.0"
+
+replicas: 3
+
+gateway:
+  listenAddress: "0.0.0.0:8000"
+  metrics:
+    enabled: true
+    port: 9090
+
+routing:
+  algorithm: prefix-cache-aware
+  disaggregatedPrefillDecode:
+    enabled: true
+  contextAwareLoadBalancing: true
+  sessionAffinity:
+    enabled: true
+    headerKey: x-session-id
+
+backends:
+  - name: qwen-25-7b
+    model: Qwen/Qwen2.5-7B-Instruct
+    selector:
+      matchLabels:
+        app.kubernetes.io/name: vllm-qwen-25-7b
+    weight: 100
+    maxConcurrentRequests: 128
+    maxQueueDepth: 512
+
+otel:
+  enabled: true
+  endpoint: otel-gateway.observability.svc:4317
+  serviceName: llm-d-gateway
+  attributes:
+    gen_ai.system: llm-d
+
+resources:
+  requests: { cpu: 500m, memory: 512Mi }
+  limits:   { cpu: "2",  memory: 2Gi }
+
+podLabels:
+  azure.workload.identity/use: "true"
+  gen_ai.system: llm-d
+
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels: { app.kubernetes.io/name: llm-d-gateway }

@@ -1,0 +1,54 @@
+# Owner: @obs-platform
+# prometheus-community/kube-prometheus-stack values — we disable the bundled
+# Prometheus (Mimir does long-term storage) and keep kube-state-metrics,
+# node-exporter, and the CRDs that servicemonitors depend on. The OTel agent
+# DaemonSet scrapes via Prometheus receiver and forwards to Mimir.
+
+crds:
+  enabled: true
+
+prometheus:
+  enabled: false
+alertmanager:
+  enabled: false
+grafana:
+  enabled: false
+
+kube-state-metrics:
+  enabled: true
+  metricLabelsAllowlist:
+    - "pods=[*]"
+    - "deployments=[*]"
+    - "nodes=[*]"
+
+prometheus-node-exporter:
+  enabled: true
+  hostNetwork: true
+
+kubeApiServer:
+  enabled: true
+kubelet:
+  enabled: true
+  serviceMonitor:
+    cAdvisor: true
+    probes: true
+kubeControllerManager:
+  enabled: false
+coreDns:
+  enabled: true
+kubeDns:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+defaultRules:
+  create: true
+  rules:
+    etcd: false
+    kubeProxy: false
+    kubeScheduler: false
+    kubeControllerManager: false

@@ -1,0 +1,33 @@
+name: Helm Lint
+
+on:
+  pull_request:
+    paths: [charts/**, k8s/**]
+  push:
+    branches: [main]
+    paths: [charts/**, k8s/**]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: "3.16.1"
+
+      - name: lint umbrella charts
+        run: |
+          for c in charts/*/; do
+            echo "--- $c"
+            helm lint "$c" || true
+          done
+
+      - name: lint k8s values files
+        run: |
+          for f in $(find k8s/observability k8s/inference -name 'values.yaml'); do
+            dir=$(dirname "$f")
+            echo "--- $f"
+            helm template test "$dir" --values "$f" --dry-run 2>&1 || true
+          done

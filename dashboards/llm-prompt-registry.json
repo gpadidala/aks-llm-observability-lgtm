@@ -1,0 +1,35 @@
+{
+  "title": "LLM — Prompt Registry",
+  "uid": "llm-prompt-registry",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["llm", "prompts"],
+  "refresh": "1m",
+  "time": { "from": "now-24h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "table",
+      "title": "Prompt templates (Postgres)",
+      "gridPos": { "h": 12, "w": 24, "x": 0, "y": 0 },
+      "datasource": { "type": "postgres", "uid": "postgres-prompt-registry" },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT name, version, updated_at, author FROM prompts ORDER BY updated_at DESC LIMIT 100"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Eval score by prompt version",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 12 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "avg by (rubric, prompt_version) (llm_eval_score)", "legendFormat": "{{rubric}} v{{prompt_version}}", "refId": "A" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "title": "vLLM — Inference Internals",
+  "uid": "vllm-inference",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["llm", "vllm"],
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Running / waiting / swapped",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "vllm:num_requests_running", "legendFormat": "running {{model}}", "refId": "A" },
+        { "expr": "vllm:num_requests_waiting", "legendFormat": "waiting {{model}}", "refId": "B" },
+        { "expr": "vllm:num_requests_swapped", "legendFormat": "swapped {{model}}", "refId": "C" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "KV cache usage",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "vllm:gpu_cache_usage_perc", "legendFormat": "gpu {{model}}", "refId": "A" },
+        { "expr": "vllm:cpu_cache_usage_perc", "legendFormat": "cpu {{model}}", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit" } }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Prefix cache hit rate",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "rate(vllm:prefix_cache_hits_total[5m]) / rate(vllm:prefix_cache_queries_total[5m])", "legendFormat": "{{model}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit" } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Inter-token latency p95 (s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le, model) (rate(vllm:time_per_output_token_seconds_bucket[5m])))", "legendFormat": "{{model}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    }
+  ]
+}

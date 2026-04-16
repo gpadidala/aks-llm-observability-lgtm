@@ -1,0 +1,32 @@
+# Owner: @obs-platform
+# Argo CD app-of-apps. Sync waves are ordered:
+#   -2: CRDs (prometheus-operator, cert-manager, external-secrets)
+#   -1: cluster-scoped infra (cert-manager, external-secrets)
+#    0: LGTM stack (tempo, loki, mimir, grafana, pyroscope)
+#    1: OTel collectors + DCGM exporter
+#    2: inference plane (llm-d, vllm, KEDA)
+#    3: eval worker
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: app-of-apps
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/YOUR_ORG/aks-llm-observability-lgtm
+    targetRevision: main
+    path: k8s/gitops/applications
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ApplyOutOfSyncOnly=true
+      - ServerSideApply=true

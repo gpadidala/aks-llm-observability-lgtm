@@ -1,0 +1,61 @@
+{
+  "title": "LLM — SLO Burn",
+  "uid": "llm-slo-burn",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["llm", "slo"],
+  "refresh": "1m",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Latency SLO — 30d budget remaining",
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        {
+          "expr": "1 - ((1 - (slo:llm_latency_good:ratio_rate30d / (slo:llm_latency_good:ratio_rate30d + slo:llm_latency_bad:ratio_rate30d))) / (1 - 0.95))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit" } }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "TTFT SLO — 30d budget remaining",
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        {
+          "expr": "1 - ((1 - (slo:llm_ttft_good:ratio_rate30d / (slo:llm_ttft_good:ratio_rate30d + slo:llm_ttft_bad:ratio_rate30d))) / (1 - 0.95))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit" } }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Observability plane availability (30d)",
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "avg_over_time(up{job=~\"tempo|loki|mimir|grafana\"}[30d])", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit" } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Latency burn (1h / 6h multi-window)",
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "slo:llm_latency_bad:ratio_rate1h", "legendFormat": "1h burn", "refId": "A" },
+        { "expr": "slo:llm_latency_bad:ratio_rate6h", "legendFormat": "6h burn", "refId": "B" }
+      ]
+    }
+  ]
+}

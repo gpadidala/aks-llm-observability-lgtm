@@ -1,0 +1,138 @@
+# Owner: @obs-platform
+# grafana/grafana Helm values — OIDC via Entra ID, Postgres backend,
+# provisioned datasources + dashboards (sourced from ConfigMaps generated
+# in Phase 10).
+
+replicas: 2
+
+image:
+  repository: grafana/grafana
+  tag: "11.3.0"
+
+serviceAccount:
+  create: true
+  name: grafana
+  annotations:
+    azure.workload.identity/client-id: REPLACE_BY_TF_OUTPUT
+
+podLabels:
+  azure.workload.identity/use: "true"
+
+persistence:
+  enabled: false  # stateless; Postgres is the source of truth
+
+admin:
+  existingSecret: grafana-admin
+
+envFromSecret: grafana-oauth
+
+grafana.ini:
+  server:
+    root_url: https://grafana.REPLACE_BY_TF_OUTPUT
+    serve_from_sub_path: false
+  database:
+    type: postgres
+    host: REPLACE_BY_TF_OUTPUT:5432
+    name: grafana
+    user: pgadmin
+    ssl_mode: require
+  auth:
+    disable_login_form: true
+    oauth_auto_login: true
+  "auth.generic_oauth":
+    enabled: true
+    name: "Entra ID"
+    allow_sign_up: true
+    client_id: $__env{AZURE_CLIENT_ID}
+    client_secret: $__env{AZURE_CLIENT_SECRET}
+    scopes: "openid email profile"
+    auth_url: https://login.microsoftonline.com/$__env{AZURE_TENANT_ID}/oauth2/v2.0/authorize
+    token_url: https://login.microsoftonline.com/$__env{AZURE_TENANT_ID}/oauth2/v2.0/token
+    api_url: https://graph.microsoft.com/oidc/userinfo
+  feature_toggles:
+    enable: traceToMetrics traceQLEditor correlations publicDashboards logsExploreTableVisualisation exemplars
+
+datasources:
+  datasources.yaml:
+    apiVersion: 1
+    datasources:
+      - name: Mimir
+        type: prometheus
+        access: proxy
+        url: http://mimir-nginx.observability.svc/prometheus
+        isDefault: true
+        jsonData:
+          httpMethod: POST
+          exemplarTraceIdDestinations:
+            - name: traceID
+              datasourceUid: tempo
+          manageAlerts: false
+      - name: Loki
+        type: loki
+        uid: loki
+        access: proxy
+        url: http://loki-gateway.observability.svc
+        jsonData:
+          derivedFields:
+            - name: TraceID
+              matcherRegex: "trace_id=(\\w+)"
+              url: "$${__value.raw}"
+              datasourceUid: tempo
+      - name: Tempo
+        type: tempo
+        uid: tempo
+        access: proxy
+        url: http://tempo-query-frontend.observability.svc:3200
+        jsonData:
+          tracesToLogsV2:
+            datasourceUid: loki
+            spanStartTimeShift: -30s
+            spanEndTimeShift: 30s
+            tags: [{ key: "service.name", value: "service" }]
+            filterByTraceID: true
+          tracesToMetrics:
+            datasourceUid: mimir
+            tags: [{ key: "service.name", value: "service" }]
+          serviceMap:
+            datasourceUid: mimir
+          nodeGraph:
+            enabled: true
+          search:
+            hide: false
+          lokiSearch:
+            datasourceUid: loki
+      - name: Pyroscope
+        type: grafana-pyroscope-datasource
+        uid: pyroscope
+        access: proxy
+        url: http://pyroscope.observability.svc:4040
+
+dashboardProviders:
+  dashboardproviders.yaml:
+    apiVersion: 1
+    providers:
+      - name: llm-platform
+        orgId: 1
+        folder: "LLM Platform"
+        type: file
+        disableDeletion: true
+        editable: false
+        options:
+          path: /var/lib/grafana/dashboards/llm-platform
+
+dashboardsConfigMaps:
+  llm-platform: grafana-dashboards-llm-platform
+
+sidecar:
+  dashboards:
+    enabled: true
+    label: grafana_dashboard
+    folder: /tmp/dashboards
+    searchNamespace: ALL
+  datasources:
+    enabled: true
+    label: grafana_datasource
+
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits:   { cpu: "1",  memory: 1Gi }

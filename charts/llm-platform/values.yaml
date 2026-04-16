@@ -1,0 +1,7 @@
+# Override values for the llm-platform umbrella chart.
+# This is intentionally minimal — individual components have their own values
+# in k8s/inference/{llm-d,vllm,autoscaling}/values.yaml.
+global:
+  clusterName: "aks-llm-obs-dev"
+  namespace: inference
+  otelEndpoint: "otel-gateway.observability.svc:4317"

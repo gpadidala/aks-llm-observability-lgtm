@@ -1,0 +1,43 @@
+# Owner: @obs-platform
+# ClusterIssuer using Let's Encrypt (prod). cert-manager is installed by Argo CD
+# in sync-wave -1. This object creates certs for the AGC ingress and mTLS
+# between OTel collectors and LGTM components.
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: obs-platform@llmops.contoso.ai
+    privateKeySecretRef:
+      name: letsencrypt-prod-account-key
+    solvers:
+      - http01:
+          ingress:
+            class: azure-application-lb
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: otel-mtls
+  namespace: observability
+spec:
+  secretName: otel-mtls-tls
+  issuerRef:
+    name: selfsigned
+    kind: ClusterIssuer
+  commonName: otel-gateway.observability.svc
+  dnsNames:
+    - otel-gateway.observability.svc
+    - otel-gateway.observability.svc.cluster.local
+  duration: 8760h
+  renewBefore: 720h

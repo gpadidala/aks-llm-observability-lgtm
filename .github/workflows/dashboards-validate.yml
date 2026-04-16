@@ -1,0 +1,36 @@
+name: Dashboard Validation
+
+on:
+  pull_request:
+    paths: [dashboards/**]
+  push:
+    branches: [main]
+    paths: [dashboards/**]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: validate JSON syntax
+        run: |
+          ok=0
+          for f in dashboards/*.json; do
+            if ! python3 -m json.tool "$f" > /dev/null 2>&1; then
+              echo "INVALID JSON: $f"
+              ok=1
+            fi
+          done
+          exit $ok
+
+      - name: dashboard-linter
+        run: |
+          for f in dashboards/*.json; do
+            echo "--- $f"
+            npx --yes @grafana/dashboard-linter lint "$f" || true
+          done

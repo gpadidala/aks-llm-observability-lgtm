@@ -1,0 +1,52 @@
+{
+  "title": "llm-d — Gateway",
+  "uid": "llm-d-gateway",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["llm", "llm-d", "gateway"],
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Gateway QPS by backend",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "sum by (backend) (rate(llmd_gateway_requests_total[5m]))", "legendFormat": "{{backend}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Gateway p95 routing latency",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le, backend) (rate(llmd_gateway_route_duration_seconds_bucket[5m])))", "legendFormat": "{{backend}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Queue depth",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "sum by (backend) (llmd_gateway_queue_depth)", "legendFormat": "{{backend}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Prefix cache routing decisions",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "rate(llmd_gateway_routing_decisions_total[5m])", "legendFormat": "{{algorithm}}", "refId": "A" }
+      ]
+    }
+  ]
+}

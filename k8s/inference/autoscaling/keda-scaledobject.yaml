@@ -1,0 +1,82 @@
+# Owner: @obs-platform
+# KEDA ScaledObjects — vLLM scales on Prometheus (queue depth, GPU util) and
+# the eval-worker scales on Tempo span rate.
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: mimir-auth
+  namespace: inference
+spec: {}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vllm-qwen-25-7b
+  namespace: inference
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: vllm-qwen-25-7b
+  pollingInterval: 15
+  cooldownPeriod: 300
+  minReplicaCount: 1
+  maxReplicaCount: 8
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 30
+          policies:
+            - { type: Pods,    value: 2,  periodSeconds: 60 }
+            - { type: Percent, value: 50, periodSeconds: 60 }
+        scaleDown:
+          stabilizationWindowSeconds: 600
+          policies:
+            - { type: Pods, value: 1, periodSeconds: 300 }
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://mimir-nginx.observability.svc/prometheus
+        metricName: vllm_queue_depth
+        threshold: "16"
+        query: |
+          avg(vllm:num_requests_waiting{model="Qwen2.5-7B-Instruct"})
+    - type: prometheus
+      metadata:
+        serverAddress: http://mimir-nginx.observability.svc/prometheus
+        metricName: gpu_utilization
+        threshold: "80"
+        query: |
+          avg(DCGM_FI_DEV_GPU_UTIL{agentpool_kind="a100"})
+    - type: prometheus
+      metadata:
+        serverAddress: http://mimir-nginx.observability.svc/prometheus
+        metricName: ttft_p95
+        threshold: "0.4"
+        query: |
+          histogram_quantile(0.95, sum by (le) (rate(vllm:time_to_first_token_seconds_bucket[5m])))
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: eval-worker
+  namespace: observability
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: eval-worker
+  pollingInterval: 30
+  cooldownPeriod: 300
+  minReplicaCount: 1
+  maxReplicaCount: 6
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://mimir-nginx.observability.svc/prometheus
+        metricName: tempo_span_rate
+        threshold: "500"
+        query: |
+          sum(rate(tempo_distributor_spans_received_total[1m]))

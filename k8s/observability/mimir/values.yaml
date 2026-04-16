@@ -1,0 +1,89 @@
+# Owner: @obs-platform
+# grafana/mimir-distributed Helm values — Azure Blob backend.
+
+fullnameOverride: mimir
+
+mimir:
+  structuredConfig:
+    common:
+      storage:
+        backend: azure
+        azure:
+          account_name: REPLACE_BY_TF_OUTPUT
+          container_name: mimir
+          user_assigned_id: REPLACE_BY_TF_OUTPUT
+    blocks_storage:
+      backend: azure
+      azure:
+        container_name: mimir
+    alertmanager_storage:
+      backend: azure
+      azure:
+        container_name: mimir
+    ruler_storage:
+      backend: azure
+      azure:
+        container_name: mimir
+    limits:
+      ingestion_rate: 250000
+      ingestion_burst_size: 5000000
+      max_global_series_per_user: 5000000
+      compactor_blocks_retention_period: 31d
+      out_of_order_time_window: 10m
+      native_histograms_ingestion_enabled: true
+    ingester:
+      ring:
+        replication_factor: 3
+    querier:
+      max_concurrent: 32
+    query_scheduler:
+      max_outstanding_requests_per_tenant: 10000
+
+serviceAccount:
+  create: true
+  name: mimir
+  annotations:
+    azure.workload.identity/client-id: REPLACE_BY_TF_OUTPUT
+
+ingester:
+  replicas: 3
+  persistentVolume:
+    size: 50Gi
+  zoneAwareReplication:
+    enabled: false
+
+distributor:
+  replicas: 3
+
+querier:
+  replicas: 2
+
+query_frontend:
+  replicas: 2
+
+compactor:
+  replicas: 1
+  persistentVolume:
+    size: 20Gi
+
+store_gateway:
+  replicas: 2
+  persistentVolume:
+    size: 20Gi
+
+alertmanager:
+  enabled: true
+  replicas: 2
+  persistentVolume:
+    size: 5Gi
+
+ruler:
+  enabled: true
+  replicas: 1
+
+nginx:
+  enabled: true
+  replicas: 2
+
+minio:
+  enabled: false

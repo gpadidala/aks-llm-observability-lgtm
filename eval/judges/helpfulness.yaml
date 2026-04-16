@@ -1,0 +1,13 @@
+name: helpfulness
+description: Rates how helpful the response is to the user's underlying intent (0-10).
+prompt: |
+  Rate how HELPFUL the RESPONSE is at addressing the user's intent behind the
+  PROMPT. Consider completeness, correctness, and actionability.
+
+  PROMPT:
+  {prompt}
+
+  RESPONSE:
+  {completion}
+
+  Reply with a single integer 0-10. Just the number.

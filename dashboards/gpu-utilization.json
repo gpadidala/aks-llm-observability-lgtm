@@ -1,0 +1,60 @@
+{
+  "title": "GPU — DCGM Utilization",
+  "uid": "gpu-utilization",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["gpu", "dcgm"],
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "templating": {
+    "list": [
+      { "name": "node", "type": "query", "datasource": { "type": "prometheus", "uid": "mimir" }, "query": "label_values(DCGM_FI_DEV_GPU_UTIL, Hostname)", "includeAll": true, "multi": true }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "GPU util %",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "avg by (Hostname, gpu) (DCGM_FI_DEV_GPU_UTIL{Hostname=~\"$node\"})", "legendFormat": "{{Hostname}}/gpu{{gpu}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percent" } }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "GPU memory used (MB)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "DCGM_FI_DEV_FB_USED{Hostname=~\"$node\"}", "legendFormat": "{{Hostname}}/gpu{{gpu}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "decmbytes" } }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "GPU temperature",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "DCGM_FI_DEV_GPU_TEMP{Hostname=~\"$node\"}", "legendFormat": "{{Hostname}}/gpu{{gpu}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "celsius" } }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "GPU power draw (W)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "mimir" },
+      "targets": [
+        { "expr": "DCGM_FI_DEV_POWER_USAGE{Hostname=~\"$node\"}", "legendFormat": "{{Hostname}}/gpu{{gpu}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "watt" } }
+    }
+  ]
+}

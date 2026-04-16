@@ -1,0 +1,58 @@
+name: E2E
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  python-sdk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: install SDK dev deps
+        run: pip install -e "sdk/python[dev]"
+
+      - name: ruff
+        run: cd sdk/python && ruff check .
+
+      - name: mypy
+        run: cd sdk/python && mypy --strict otel_llm
+
+      - name: pytest
+        run: cd sdk/python && pytest -q --cov=otel_llm --cov-report=term-missing
+
+  kubeconform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz \
+            | tar xz -C /usr/local/bin
+
+      - name: validate manifests
+        run: |
+          find k8s -type f \( -name '*.yaml' -o -name '*.yml' \) \
+            -not -path '*/values.yaml' \
+            -not -path '*/Chart.yaml' | \
+          xargs kubeconform -strict -summary -ignore-missing-schemas \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

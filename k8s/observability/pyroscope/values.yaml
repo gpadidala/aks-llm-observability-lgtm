@@ -1,0 +1,27 @@
+# Owner: @obs-platform
+# grafana/pyroscope Helm values.
+
+fullnameOverride: pyroscope
+
+pyroscope:
+  persistence:
+    enabled: true
+    size: 20Gi
+  config: |
+    storage:
+      backend: azure
+      azure:
+        account_name: REPLACE_BY_TF_OUTPUT
+        container_name: pyroscope
+
+serviceAccount:
+  create: true
+  name: pyroscope
+  annotations:
+    azure.workload.identity/client-id: REPLACE_BY_TF_OUTPUT
+
+replicaCount: 2
+
+resources:
+  requests: { cpu: 250m, memory: 512Mi }
+  limits:   { cpu: "1",  memory: 2Gi }
